@@ -1,0 +1,123 @@
+# thumbcraft
+
+**YouTube thumbnail compositor & CTR layout studio** — six high-CTR thumbnail archetypes, supersampled vector callouts (arrows, badges, diagonal splits, marker circles, stamps), automatic colour grading and rim lighting, a YouTube safe-zone & legibility analyzer, and a local dark-mode web studio (`thumbcraft studio`). Pure CPU Python (`numpy` + `pillow`), no external assets required.
+
+![thumbcraft demo: preset carousel, safe-zone overlay and mobile preview](docs/demo.gif)
+
+---
+
+## Proof Sheet
+
+![thumbcraft proof sheet: six presets with safe-zone and contrast telemetry](docs/proof-sheet.png)
+
+---
+
+## Features
+
+- **6 high-CTR archetypes**
+
+  | Preset | Look | Best for |
+  | --- | --- | --- |
+  | `docu-verdict` | Deep slate / crimson documentary split, bold condensed headline, gold badge, vignette | Documentaries, investigations, case files |
+  | `versus-split` | Diagonal VS split, dual rim-lit subjects, lightning energy seam, bold labels | Comparisons, debates, challenges |
+  | `red-arrow-expose` | Zoom callout inset, curved outlined red arrow, hand-drawn marker circle, rubber stamp | Exposés, hidden details, "look here" |
+  | `timeline-reveal` | Before/after era split, year badges, sepia → teal-orange grade | History, "then vs now" |
+  | `minimal-authority` | Dark studio framing, giant two-word hook, gold accent, subtle rim glow | Essays, authority / mindset content |
+  | `data-shock` | Big-number hero stat, bar chart + sparkline accent, contrasting sub-label | Data stories, finance, science |
+
+- **Compositing & polish**
+  - Native 1280×720 and 1920×1080 rendering; shapes drawn at 3× supersampling for clean vector edges
+  - Subject rim lighting, drop shadows, outer glow; colour grades `teal-orange`, `archival-sepia`, `mono`, `vibrant-pop`
+  - Built-in synthetic demo subjects (rim-lit profile cut-outs) and scenes (city skyline, archive paper, studio, map), so everything works out of the box; your own PNG/JPG photos and transparent cut-outs are accepted too
+- **YouTube safe-zone & legibility analyzer**
+  - Bottom-right duration-badge occlusion and bottom progress-bar strip
+  - Mobile-scale legibility at 168×94 px
+  - WCAG 2.x contrast ratio of each text element against its local background
+  - Word-count discipline (2–5 words recommended) and edge-clipping check
+- **Local web studio** on the standard-library `http.server`
+
+---
+
+## Installation
+
+```bash
+pip install git+https://github.com/proofgauge/thumbcraft
+# or from a clone, with dev tools:
+pip install -e ".[dev]"
+```
+
+Display fonts (Anton, Bebas Neue, Oswald, Inter, Playfair Display — SIL Open Font License) are bundled, so output is identical on every machine.
+
+---
+
+## Quick Start
+
+```bash
+# Render the default documentary preset with demo copy and synthetic subject
+thumbcraft render -o thumbnail.png
+
+# Your own copy and photo
+thumbcraft render -p timeline-reveal -t "100 YEARS|APART" -b "1924/2024" -i old.jpg --image2 new.jpg -o thumb.jpg
+
+# 1080p with the safe-zone overlay drawn on top
+thumbcraft render -p versus-split --size 1080p --safe-zones -o vs.png
+
+# Legibility report
+thumbcraft analyze -p red-arrow-expose
+thumbcraft analyze -p docu-verdict -t "one two three four five six seven eight" --json
+
+# 6-preset proof sheet
+thumbcraft sheet -o proof-sheet.png
+
+# Local web studio
+thumbcraft studio --open
+```
+
+Use `|` or `\n` in `--title` to force a line break.
+
+---
+
+## CLI Reference
+
+| Command | Purpose | Key options |
+| --- | --- | --- |
+| `thumbcraft render` | Render one thumbnail (PNG/JPG) | `-p/--preset`, `-t/--title`, `-s/--subtitle`, `-b/--badge`, `-i/--image`, `--image2`, `--size 720p\|1080p\|WxH`, `--accent #RRGGBB`, `--grade`, `--safe-zones`, `--json` |
+| `thumbcraft analyze` | Contrast, timestamp occlusion, mobile readability, word count | same copy/image options, `--json` |
+| `thumbcraft sheet` | 3×2 proof sheet with telemetry footer | `-o`, `--size` |
+| `thumbcraft studio` | Dark-mode web UI | `--host`, `--port`, `--open` |
+| `thumbcraft presets` | List presets | |
+| `thumbcraft demo` | Write all six demo thumbnails + proof sheet | `-o DIR` |
+
+---
+
+## Python API
+
+```python
+from thumbcraft import analyze, render, safe_zone_overlay, save_image
+
+result = render(
+    "docu-verdict", title="THE VERDICT\nTHEY BURIED", badge="Case File 07", size="1080p"
+)
+report = analyze(result)
+print(report.to_text())
+
+save_image(result.image, "thumbnail.png")
+save_image(safe_zone_overlay(result.image, report), "thumbnail-safezones.png")
+```
+
+---
+
+## thumbcraft studio
+
+```bash
+thumbcraft studio --port 8765 --open
+```
+
+The studio shows a live preview with preset switching, headline / subtitle / badge fields (`|` inserts a line break), accent colour and grade pickers, 720p/1080p output, optional image upload, a safe-zone toggle, the 168×94 mobile preview, live contrast / timestamp / mobile / score metrics, and one-click PNG download. It binds to `127.0.0.1` by default.
+
+---
+
+## License
+
+Code: MIT License — Copyright (c) 2026 proofgauge.
+Bundled fonts: SIL Open Font License 1.1 (see `src/thumbcraft/fonts/OFL.txt`).
