@@ -129,3 +129,11 @@ For thumbnail images, choose a regular file in a writable directory with enough 
 The filename extension still selects the image format. A failed JPEG conversion or PNG save leaves the previous thumbnail in place.
 
 Covered entry points include `save_image`. Run `python -m pytest -q tests/test_output_commit.py` to exercise interrupted and successful writes.
+
+## Phone photos and transparent subjects
+
+The Studio, filesystem and Pillow input paths apply EXIF orientation before
+cropping. `save_image` drops source EXIF and XMP fields from the prepared copy.
+Review the final image for visible personal information before publication.
+JPEG uses a white background under transparent pixels. Use PNG for a cut-out
+that needs to retain transparency.

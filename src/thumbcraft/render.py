@@ -992,10 +992,18 @@ def render(
 def save_image(img: Image.Image, path: str | Path, quality: int = 92) -> Path:
     final = Path(path)
     with staged_output(final) as path:
+        # Bake in phone orientation and avoid exporting source camera details.
+        prepared = ImageOps.exif_transpose(img)
+        for key in ("exif", "Raw profile type exif", "xmp", "XML:com.adobe.xmp"):
+            prepared.info.pop(key, None)
         if path.suffix.lower() in (".jpg", ".jpeg"):
-            img.convert("RGB").save(path, quality=quality, subsampling=0, optimize=True)
+            if "A" in prepared.getbands() or "transparency" in prepared.info:
+                rgba = prepared.convert("RGBA")
+                prepared = Image.new("RGB", rgba.size, "white")
+                prepared.paste(rgba, mask=rgba.getchannel("A"))
+            prepared.convert("RGB").save(path, quality=quality, subsampling=0, optimize=True)
         else:
-            img.save(path)
+            prepared.save(path)
         return final
 
 

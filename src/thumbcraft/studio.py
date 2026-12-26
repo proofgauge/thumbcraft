@@ -11,7 +11,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .analyze import analyze, mobile_preview, safe_zone_overlay
 from .effects import GRADES
@@ -188,7 +188,8 @@ def _decode_image(data: str | None) -> Image.Image | None:
     if "," in data:
         data = data.split(",", 1)[1]
     raw = base64.b64decode(data)
-    return Image.open(io.BytesIO(raw)).convert("RGBA")
+    with Image.open(io.BytesIO(raw)) as image:
+        return ImageOps.exif_transpose(image).convert("RGBA")
 
 
 def _png_data_url(img: Image.Image) -> str:

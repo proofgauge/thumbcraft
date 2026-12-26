@@ -242,9 +242,9 @@ def load_subject(
     if path is None:
         return synthetic_subject(size[0], size[1], variant=variant, mirror=mirror, style=style)
     if isinstance(path, Image.Image):
-        return path.convert("RGBA")
-    img = Image.open(path)
-    return ImageOps.exif_transpose(img).convert("RGBA")
+        return ImageOps.exif_transpose(path).convert("RGBA")
+    with Image.open(path) as img:
+        return ImageOps.exif_transpose(img).convert("RGBA")
 
 
 def has_cutout_alpha(img: Image.Image) -> bool:
