@@ -115,12 +115,24 @@ thumbcraft studio --port 8765 --open
 
 The studio shows a live preview with preset switching, headline / subtitle / badge fields (`|` inserts a line break), accent colour and grade pickers, 720p/1080p output, optional image upload, a safe-zone toggle, the 168×94 mobile preview, live contrast / timestamp / mobile / score metrics, and one-click PNG download. It binds to `127.0.0.1` by default.
 
+Wait for **Preview ready** before saving. The download uses the same composition
+as the on-screen preview, with the safe-zone guides removed. It needs no second
+render or network request. Changing a field or choosing another file disables
+the previous download immediately. If a render fails, correct the input or
+press **Retry**. **Reset copy** also clears the uploaded subject image.
+
+The local render API returns both `image` (the marked preview) and `clean`
+(the original PNG) when `safe_zones` is true. Without guides, use `image`
+directly. The Studio request size limit is 25 MiB including the base64 image
+and JSON. Run `python -m pytest -q tests/test_studio_exports.py` to check
+the two images and error responses.
+
 ---
 
 ## License
 
 Code: MIT License — Copyright (c) 2026 proofgauge.
-Bundled fonts: SIL Open Font License 1.1 (see `src/thumbcraft/fonts/OFL.txt`).
+The bundled fonts use the [SIL Open Font License 1.1](src/thumbcraft/fonts/OFL.txt). See the [notices for all five fonts](src/thumbcraft/fonts/NOTICE.txt).
 
 ## Replacing an existing export
 
@@ -137,3 +149,18 @@ cropping. `save_image` drops source EXIF and XMP fields from the prepared copy.
 Review the final image for visible personal information before publication.
 JPEG uses a white background under transparent pixels. Use PNG for a cut-out
 that needs to retain transparency.
+
+### Small screens
+
+The Studio adapts its controls and preview to narrow windows. Resizing the page leaves the export dimensions unchanged.
+
+To check the layout locally, start `thumbcraft studio` on the loopback address.
+With Node.js, Playwright and Chromium installed, run the command below in a
+second terminal. Set `STUDIO_URL` to the local URL printed by Studio.
+The test checks eight widths from 320 to 1280 pixels, saves the exact PNG,
+then exercises failed requests, retry and edits during rendering.
+Playwright is only needed for this test.
+
+```sh
+node tests/check-studio.cjs "$STUDIO_URL"
+```

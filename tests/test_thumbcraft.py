@@ -227,13 +227,15 @@ def test_proof_sheet():
 def test_cli_render_png_and_jpg(tmp_path):
     out = tmp_path / "a.png"
     assert main(["render", "-p", "versus-split", "-o", str(out)]) == 0
-    assert Image.open(out).size == (1280, 720)
+    with Image.open(out) as image:
+        assert image.size == (1280, 720)
     out2 = tmp_path / "b.jpg"
     assert (
         main(["render", "-p", "data-shock", "--size", "1080p", "--safe-zones", "-o", str(out2)])
         == 0
     )
-    assert Image.open(out2).size == (1920, 1080)
+    with Image.open(out2) as image:
+        assert image.size == (1920, 1080)
 
 
 def test_cli_analyze_json(capsys):
@@ -287,9 +289,11 @@ def test_studio_http_server():
         )
         with pytest.raises(urllib.error.HTTPError) as exc:
             urllib.request.urlopen(req)
-        assert exc.value.code == 400
-        with pytest.raises(urllib.error.HTTPError):
+        with exc.value as response:
+            assert response.code == 400
+        with pytest.raises(urllib.error.HTTPError) as failure:
             urllib.request.urlopen(base + "/nope")
+        failure.value.close()
     finally:
         httpd.shutdown()
         httpd.server_close()

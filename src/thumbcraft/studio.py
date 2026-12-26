@@ -61,12 +61,31 @@ input[type=color]{width:48px;height:34px;border:1px solid var(--line);border-rad
 .ok{color:var(--green)} .warn{color:var(--gold)} .bad{color:var(--red)}
 .notes{color:var(--muted);font-size:13px;margin:0;padding-left:18px}
 .small{font-size:12px;color:var(--muted)}
+
+.feedback { margin-top: 12px; overflow-wrap: anywhere; color: var(--muted); }
+.feedback button { margin-top: 8px; width: 100%; }
+.btn:disabled { opacity: .55; cursor: wait; }
+.stage[aria-busy="true"] { opacity: .45; }
+
+@media (max-width: 1080px) {
+  header, .actions { flex-wrap: wrap; gap: 10px; }
+  header, main { padding: 14px; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  .panel, .presets > *, input, select { min-width: 0; }
+  .mobile img, .mobile .big { max-width: 100%; height: auto; }
+  .metrics { grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr)); }
+  .metric, .notes { overflow-wrap: anywhere; }
+}
+@media (max-width: 700px) {
+  .side { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
 </head>
 <body>
 <header><h1>THUMBCRAFT <span>studio v1.0.0</span></h1><p>YouTube thumbnail compositor · safe-zone &amp; legibility checks</p></header>
 <main>
 <section class="panel">
+  <div id="controls" inert>
   <label>Preset</label>
   <div class="presets" id="presets"></div>
   <label for="title">Headline</label>
@@ -76,7 +95,7 @@ input[type=color]{width:48px;height:34px;border:1px solid var(--line);border-rad
   <label for="badge">Badge</label>
   <input type="text" id="badge">
   <label>Accent &amp; grade</label>
-  <div class="row"><input type="color" id="accent"><select id="grade" style="flex:1"></select></div>
+  <div class="row"><input type="color" id="accent" aria-label="Accent color"><select id="grade" aria-label="Color grade" style="flex:1"></select></div>
   <label for="size">Output size</label>
   <select id="size"><option value="720p">1280×720</option><option value="1080p">1920×1080</option></select>
   <label for="image">Subject image (optional PNG/JPG)</label>
@@ -86,11 +105,16 @@ input[type=color]{width:48px;height:34px;border:1px solid var(--line);border-rad
     <label class="check" style="margin:0"><input type="checkbox" id="safe"> Safe zones</label>
   </div>
   <div class="actions">
-    <button class="btn" id="download">Download PNG</button>
+    <button class="btn" id="download" disabled>Download PNG</button>
     <button class="btn secondary" id="reset">Reset copy</button>
   </div>
+  </div>
+  <div class="feedback">
+    <span id="status" role="status">Loading presets…</span>
+    <button type="button" class="btn secondary" id="retry" hidden>Retry</button>
+  </div>
 </section>
-<section class="stage">
+<section class="stage" id="result" aria-busy="true">
   <div class="preview"><img id="preview" alt="thumbnail preview"></div>
   <div class="metrics">
     <div class="metric"><div class="k">Contrast</div><div class="v" id="m-contrast">–</div></div>
@@ -105,58 +129,195 @@ input[type=color]{width:48px;height:34px;border:1px solid var(--line);border-rad
 </section>
 </main>
 <script>
-let meta=null, preset=null, imageData=null, timer=null;
-const $=id=>document.getElementById(id);
-async function init(){
-  meta=await (await fetch('/api/presets')).json();
-  const box=$('presets');
-  meta.presets.forEach(p=>{const b=document.createElement('button');b.textContent=p.label;b.dataset.name=p.name;b.onclick=()=>select(p.name);box.appendChild(b);});
-  const g=$('grade');g.innerHTML='<option value="">preset default</option>'+meta.grades.map(x=>'<option>'+x+'</option>').join('');
-  $('image').onchange=e=>{const f=e.target.files[0];if(!f){imageData=null;schedule();return;}const r=new FileReader();r.onload=()=>{imageData=r.result;schedule();};r.readAsDataURL(f);};
-  ['title','subtitle','badge','accent','grade','size','safe'].forEach(id=>$(id).addEventListener('input',schedule));
-  $('reset').onclick=()=>{select(preset);imageData=null;$('image').value='';};
-  $('download').onclick=download;
-  select(meta.presets[0].name);
+const $ = id => document.getElementById(id);
+let meta, preset, timer, renderInFlight = false, queued = false;
+let revision = 0, accepted = null, imageData = null, reader = null;
+
+function announce(message, retry = null) {
+  $('status').textContent = message;
+  $('retry').hidden = !retry;
+  $('retry').onclick = retry;
 }
-function select(name){
-  preset=name;const p=meta.presets.find(x=>x.name===name);
-  document.querySelectorAll('.presets button').forEach(b=>b.classList.toggle('active',b.dataset.name===name));
-  $('title').value=p.title.replace(/\n/g,' | ');$('subtitle').value=p.subtitle;$('badge').value=p.badge;
-  $('accent').value=p.accent;$('grade').value='';
+
+function invalidate(message) {
+  revision++;
+  clearTimeout(timer);
+  queued = false;
+  accepted = null;
+  $('download').disabled = true;
+  $('result').setAttribute('aria-busy', 'true');
+  announce(message);
+}
+
+async function request(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Render failed');
+  return data;
+}
+
+async function init() {
+  announce('Loading presets…');
+  try {
+    meta = await request('/api/presets');
+    $('presets').replaceChildren(...meta.presets.map(p => {
+      const button = document.createElement('button');
+      button.textContent = p.label;
+      button.dataset.name = p.name;
+      button.onclick = () => select(p.name);
+      return button;
+    }));
+    $('grade').replaceChildren(new Option('preset default', ''),
+      ...meta.grades.map(name => new Option(name, name)));
+    $('image').onchange = readFile;
+    for (const id of ['title', 'subtitle', 'badge', 'accent', 'grade', 'size', 'safe']) {
+      $(id).oninput = schedule;
+    }
+    $('reset').onclick = () => {
+      $('image').value = '';
+      readFile();
+      select(preset);
+    };
+    $('download').onclick = download;
+    $('controls').inert = false;
+    select(meta.presets[0].name);
+  } catch {
+    announce('Could not load presets. Check the Studio connection.', init);
+  }
+}
+
+function readFile() {
+  const previous = reader;
+  reader = null;
+  if (previous) previous.abort();
+  imageData = null;
+  const file = $('image').files[0];
+  if (!file) return schedule();
+  invalidate('Reading image…');
+  const current = reader = new FileReader();
+  current.onload = () => {
+    if (reader !== current) return;
+    reader = null;
+    imageData = current.result;
+    schedule();
+  };
+  current.onerror = () => {
+    if (reader === current) announce('Could not read this file. Choose another image or reset.', readFile);
+  };
+  current.readAsDataURL(file);
+}
+
+function select(name) {
+  preset = name;
+  const p = meta.presets.find(x => x.name === name);
+  document.querySelectorAll('.presets button').forEach(button => {
+    const active = button.dataset.name === name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  $('title').value = p.title.replace(/\n/g, ' | ');
+  $('subtitle').value = p.subtitle;
+  $('badge').value = p.badge;
+  $('accent').value = p.accent;
+  $('grade').value = '';
   schedule();
 }
-function payload(extra){
-  return Object.assign({preset, title:$('title').value.replace(/\s*\|\s*/g,'\n'), subtitle:$('subtitle').value,
-    badge:$('badge').value, accent:$('accent').value, grade:$('grade').value, size:$('size').value,
-    safe_zones:$('safe').checked, image:imageData}, extra||{});
+
+function payload() {
+  return {
+    preset, title: $('title').value.replace(/\s*\|\s*/g, '\n'),
+    subtitle: $('subtitle').value, badge: $('badge').value,
+    accent: $('accent').value, grade: $('grade').value, size: $('size').value,
+    safe_zones: $('safe').checked, image: imageData
+  };
 }
-function schedule(){clearTimeout(timer);timer=setTimeout(update,180);}
-async function post(body){
-  const r=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(!r.ok) throw new Error(await r.text());
-  return r.json();
+
+function schedule() {
+  if (reader) return;
+  invalidate('Rendering preview…');
+  timer = setTimeout(update, 180);
 }
-async function update(){
-  try{
-    const d=await post(payload());
-    $('preview').src=d.image; $('mobile').src=d.mobile; $('mobile2').src=d.mobile;
-    const a=d.analysis;
-    $('m-contrast').textContent=a.headline_contrast.toFixed(1)+':1';
-    $('m-contrast').className='v '+(a.headline_contrast>=4.5?'ok':a.headline_contrast>=3?'warn':'bad');
-    $('m-ts').textContent=a.timestamp_status;
-    $('m-ts').className='v '+(a.timestamp_status==='clear'?'ok':'bad');
-    $('m-mobile').textContent=Math.round(a.mobile_readability);
-    $('m-mobile').className='v '+(a.mobile_readability>=60?'ok':'warn');
-    $('m-score').textContent=Math.round(a.score);
-    $('m-score').className='v '+(a.score>=85?'ok':a.score>=65?'warn':'bad');
-    $('notes').innerHTML=(a.notes.length?a.notes:['No issues detected.']).map(n=>'<li>'+n+'</li>').join('');
-    $('verdict').textContent='Verdict: '+a.verdict+' · '+a.word_count+' words ('+a.word_count_status+')';
-  }catch(e){$('verdict').textContent='Error: '+e.message;}
+
+async function decode(url) {
+  if (!url?.startsWith('data:image/png;base64,')) throw new Error('Missing PNG');
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return image;
 }
-async function download(){
-  const d=await post(payload({safe_zones:false}));
-  const a=document.createElement('a');a.href=d.image;a.download='thumbcraft-'+preset+'-'+$('size').value+'.png';a.click();
+
+async function update() {
+  if (renderInFlight) {
+    queued = true;
+    return;
+  }
+  const ticket = revision;
+  const body = payload();
+  renderInFlight = true;
+  try {
+    const data = await request('/api/render', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body), signal: AbortSignal.timeout(120000)
+    });
+    if (ticket !== revision) return;
+    const clean = body.safe_zones ? data.clean : data.image;
+    const [preview, , original] = await Promise.all([
+      decode(data.image), decode(data.mobile), body.safe_zones && decode(clean)
+    ]);
+    if (ticket !== revision) return;
+    if (original && (preview.width !== original.width || preview.height !== original.height)) {
+      throw new Error('Inconsistent image sizes');
+    }
+    showResults(data);
+    accepted = {png: clean, name: 'thumbcraft-' + body.preset + '-' + body.size + '.png'};
+    $('result').setAttribute('aria-busy', 'false');
+    $('download').disabled = false;
+    announce(body.safe_zones ? 'Preview ready. The PNG excludes guides.' : 'Preview ready.');
+  } catch (error) {
+    if (ticket === revision) {
+      announce('Preview unavailable. ' + error.message, schedule);
+    }
+  } finally {
+    renderInFlight = false;
+    if (queued) {
+      queued = false;
+      update();
+    }
+  }
 }
+
+function showResults(data) {
+  $('preview').src = data.image;
+  $('mobile').src = $('mobile2').src = data.mobile;
+  const a = data.analysis;
+  function metric(name, value, level) {
+    const node = $('m-' + name);
+    node.textContent = value;
+    node.className = 'v ' + level;
+  }
+  metric('contrast', a.headline_contrast.toFixed(1) + ':1',
+    a.headline_contrast >= 4.5 ? 'ok' : a.headline_contrast >= 3 ? 'warn' : 'bad');
+  metric('ts', a.timestamp_status, a.timestamp_status === 'clear' ? 'ok' : 'bad');
+  metric('mobile', Math.round(a.mobile_readability), a.mobile_readability >= 60 ? 'ok' : 'warn');
+  metric('score', Math.round(a.score), a.score >= 85 ? 'ok' : a.score >= 65 ? 'warn' : 'bad');
+  const notes = a.notes.length ? a.notes : ['No issues detected.'];
+  $('notes').replaceChildren(...notes.map(note => {
+    const li = document.createElement('li');
+    li.textContent = note;
+    return li;
+  }));
+  $('verdict').textContent = 'Verdict: ' + a.verdict + ' · ' + a.word_count +
+    ' words (' + a.word_count_status + ')';
+}
+
+function download() {
+  if (!accepted) return;
+  const link = document.createElement('a');
+  link.href = accepted.png;
+  link.download = accepted.name;
+  link.click();
+}
+
 init();
 </script>
 </body>
@@ -183,13 +344,18 @@ def _preset_meta() -> dict:
 
 
 def _decode_image(data: str | None) -> Image.Image | None:
-    if not data:
+    if data is None or data == "":
         return None
+    if not isinstance(data, str):
+        raise ValueError("image must be a base64 string")
     if "," in data:
         data = data.split(",", 1)[1]
-    raw = base64.b64decode(data)
-    with Image.open(io.BytesIO(raw)) as image:
-        return ImageOps.exif_transpose(image).convert("RGBA")
+    try:
+        raw = base64.b64decode("".join(data.split()), validate=True)
+        with Image.open(io.BytesIO(raw)) as image:
+            return ImageOps.exif_transpose(image).convert("RGBA")
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError("Cannot read this image. Choose a valid PNG or JPEG.") from exc
 
 
 def _png_data_url(img: Image.Image) -> str:
@@ -200,7 +366,15 @@ def _png_data_url(img: Image.Image) -> str:
 
 def render_request(body: dict) -> dict:
     """Render from a studio JSON payload and return images + analysis."""
+    if not isinstance(body, dict):
+        raise ValueError("Expected a JSON object")
+    for key in ("preset", "size", "grade", "accent"):
+        if body.get(key) is not None and not isinstance(body[key], str):
+            raise ValueError(f"{key} must be a string")
+    if "safe_zones" in body and not isinstance(body["safe_zones"], bool):
+        raise ValueError("safe_zones must be a boolean")
     preset = body.get("preset") or "docu-verdict"
+    size = body.get("size") or "720p"
     kwargs = {}
     for key in ("title", "subtitle", "badge"):
         if key in body and body[key] is not None:
@@ -209,18 +383,22 @@ def render_request(body: dict) -> dict:
     res = render(
         preset=preset,
         image=image,
-        size=body.get("size") or "720p",
+        size=size,
         accent=body.get("accent") or None,
         grade_name=body.get("grade") or None,
         **kwargs,
     )
     report = analyze(res)
     shown = safe_zone_overlay(res.image, report) if body.get("safe_zones") else res.image
-    return {
+    result = {
         "image": _png_data_url(shown),
         "mobile": _png_data_url(mobile_preview(res.image)),
         "analysis": report.to_dict(),
     }
+    if body.get("safe_zones"):
+        # The preview and the downloadable PNG share exactly one composition.
+        result["clean"] = _png_data_url(res.image)
+    return result
 
 
 class StudioHandler(BaseHTTPRequestHandler):
@@ -235,7 +413,11 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The local browser may have closed while the composition was running.
+            self.close_connection = True
 
     def _json(self, status: int, obj: dict) -> None:
         self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
@@ -260,12 +442,21 @@ class StudioHandler(BaseHTTPRequestHandler):
         if urlparse(self.path).path != "/api/render":
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid request length"})
+            return
         if length > MAX_UPLOAD:
             self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "upload too large"})
             return
         try:
-            body = json.loads(self.rfile.read(length) or b"{}")
+            data = self.rfile.read(length)
+            if len(data) != length:
+                raise ValueError("Incomplete render request")
+            body = json.loads(data or b"{}")
             self._json(HTTPStatus.OK, render_request(body))
         except (ValueError, OSError) as exc:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
