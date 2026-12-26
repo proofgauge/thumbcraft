@@ -121,3 +121,11 @@ The studio shows a live preview with preset switching, headline / subtitle / bad
 
 Code: MIT License — Copyright (c) 2026 proofgauge.
 Bundled fonts: SIL Open Font License 1.1 (see `src/thumbcraft/fonts/OFL.txt`).
+
+## Replacing an existing export
+
+For thumbnail images, choose a regular file in a writable directory with enough room for a new copy. The exporter prepares the replacement beside the destination. It only replaces the previous file after a successful write and a nonempty result. Symlinks and directory destinations are rejected for these file outputs. A nonempty file can still contain invalid media.
+
+The filename extension still selects the image format. A failed JPEG conversion or PNG save leaves the previous thumbnail in place.
+
+Covered entry points include `save_image`. Run `python -m pytest -q tests/test_output_commit.py` to exercise interrupted and successful writes.

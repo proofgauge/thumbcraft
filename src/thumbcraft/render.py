@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+from thumbcraft._output import staged_output
+
 from .effects import (
     GRADES,
     grade,
@@ -988,13 +990,13 @@ def render(
 
 
 def save_image(img: Image.Image, path: str | Path, quality: int = 92) -> Path:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.suffix.lower() in (".jpg", ".jpeg"):
-        img.convert("RGB").save(path, quality=quality, subsampling=0, optimize=True)
-    else:
-        img.save(path)
-    return path
+    final = Path(path)
+    with staged_output(final) as path:
+        if path.suffix.lower() in (".jpg", ".jpeg"):
+            img.convert("RGB").save(path, quality=quality, subsampling=0, optimize=True)
+        else:
+            img.save(path)
+        return final
 
 
 __all__ = [
