@@ -164,3 +164,7 @@ Playwright is only needed for this test.
 ```sh
 node tests/check-studio.cjs "$STUDIO_URL"
 ```
+
+The layout check defaults to Chromium. To check the same page in another
+installed Playwright browser, set `STUDIO_BROWSER` to `firefox` or `webkit`.
+The test waits for each viewport resize before measuring the page.

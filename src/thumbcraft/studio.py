@@ -79,6 +79,27 @@ input[type=color]{width:48px;height:34px;border:1px solid var(--line);border-rad
 @media (max-width: 700px) {
   .side { grid-template-columns: minmax(0, 1fr); }
 }
+
+:root { color-scheme: dark; }
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  padding-right: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 51%),
+                    linear-gradient(135deg, currentColor 50%, transparent 51%);
+  background-position: right 15px center, right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  select { appearance: auto; background-image: none; padding-right: 0; }
+}
+input[type="file"] { width: 100%; max-width: 100%; min-width: 0; }
 </style>
 </head>
 <body>

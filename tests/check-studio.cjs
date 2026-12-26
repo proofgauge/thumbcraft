@@ -1,14 +1,20 @@
 // Run against an already started local Studio. Playwright is a test-only dependency.
 const assert = require("node:assert/strict");
-const { chromium } = require("playwright");
+const { chromium, firefox, webkit } = require("playwright");
 
 async function main() {
   const root = new URL(process.argv[2]);
   assert.equal(root.protocol, "http:");
   assert.equal(root.hostname, "127.0.0.1");
-  const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH});
+  const engine = process.env.STUDIO_BROWSER || "chromium";
+  const browserType = {chromium, firefox, webkit}[engine];
+  assert.ok([chromium, firefox, webkit].includes(browserType), "Unknown STUDIO_BROWSER");
+  const browser = await browserType.launch(
+    engine === "chromium" ? {executablePath: process.env.CHROMIUM_PATH} : {}
+  );
   try {
     const page = await browser.newPage();
+    page.setDefaultTimeout(120000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route =>
@@ -17,6 +23,7 @@ async function main() {
     await page.waitForLoadState("networkidle", {timeout:12000}).catch(() => {});
     for (const width of [1280, 900, 800, 768, 420, 390, 360, 320]) {
       await page.setViewportSize({width, height: 800});
+      await page.waitForFunction(w => window.innerWidth === w, width);
       await page.evaluate(() => new Promise(resolve =>
         requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const layout = await page.evaluate(() => {
