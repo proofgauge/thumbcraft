@@ -142,6 +142,37 @@ The filename extension still selects the image format. A failed JPEG conversion 
 
 Covered entry points include `save_image`. Run `python -m pytest -q tests/test_output_commit.py` to exercise interrupted and successful writes.
 
+### Protecting input photographs
+
+Choose an output separate from both `--image` and `--image2`. The CLI checks the
+default `thumbnail.png` too. Reusing either input, including through a hard link
+or another spelling of the same path, returns exit code 2. An existing regular
+file unrelated to the inputs can still be replaced.
+
+```sh
+thumbcraft render -p versus-split -i left.png --image2 right.jpg -o comparison.png
+python -m pytest -q tests/test_input_protection.py tests/test_output_commit.py
+```
+
+`save_image` checks files opened by Pillow with a filename and remembers the
+sources of `render(...).image`, `safe_zone_overlay` and `mobile_preview` in memory.
+The exported image contains no source-path metadata added by this check.
+External edits such as cropping can discard the source information. Supply the
+original paths explicitly after those edits or when using unnamed streams.
+
+```python
+from thumbcraft import render, save_image
+
+result = render("versus-split", image="left.png", image2="right.jpg")
+detail = result.image.crop((0, 0, 640, 360))
+save_image(detail, "detail.png", inputs=("left.png", "right.jpg"))
+```
+
+Pillow's own `Image.save` bypasses these checks. Proof sheets and demo GIFs also
+use staged writes. The demo command checks all targets before starting, then
+publishes one file at a time. If a later file fails, earlier files may already
+have changed. Avoid editing or moving inputs and outputs during a render.
+
 ## Phone photos and transparent subjects
 
 The Studio, filesystem and Pillow input paths apply EXIF orientation before
@@ -168,3 +199,16 @@ node tests/check-studio.cjs "$STUDIO_URL"
 The layout check defaults to Chromium. To check the same page in another
 installed Playwright browser, set `STUDIO_BROWSER` to `firefox` or `webkit`.
 The test waits for each viewport resize before measuring the page.
+
+### Comparing render and analysis results
+
+The thumbnail renderer restricts supersampled downsampling to the bounds of
+each shape plus the Lanczos filter margin. It keeps the same sampling grid
+for narrow seams, shadows and strokes near an edge. Mask dilation and erosion
+use horizontal and vertical passes. Demo frames share each preset's analysis
+only while building that demo.
+
+Run `python -m pytest -q tests/test_exact_fast_paths.py` to compare the
+results with full-image resizing and direct Pillow filters. The comparisons
+use the same installed versions and fonts. Results can differ across font
+installations and rendering libraries.

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
-from thumbcraft._output import staged_output
+from thumbcraft._output import source_paths, staged_output, with_sources
 
 from .effects import (
     GRADES,
@@ -977,7 +978,7 @@ def render(
     if grain_amount > 0:
         img = grain(img, grain_amount)
     return RenderResult(
-        image=img,
+        image=with_sources(img, image, image2),
         preset=preset,
         title=title,
         subtitle=subtitle,
@@ -989,9 +990,19 @@ def render(
     )
 
 
-def save_image(img: Image.Image, path: str | Path, quality: int = 92) -> Path:
+def save_image(
+    img: Image.Image,
+    path: str | Path,
+    quality: int = 92,
+    *,
+    inputs: str | Path | Iterable[str | Path] = (),
+) -> Path:
+    """Save separately from known sources. Supply inputs after external Pillow edits."""
     final = Path(path)
-    with staged_output(final) as path:
+    if isinstance(inputs, (str, Path)):
+        inputs = (inputs,)
+    sources = source_paths(img, *inputs)
+    with staged_output(final, sources=sources) as path:
         # Bake in phone orientation and avoid exporting source camera details.
         prepared = ImageOps.exif_transpose(img)
         for key in ("exif", "Raw profile type exif", "xmp", "XML:com.adobe.xmp"):

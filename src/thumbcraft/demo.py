@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from ._output import check_output, staged_output
 from .analyze import analyze, mobile_preview, safe_zone_overlay
 from .fonts import draw_text, get_font
 from .presets import PRESET_NAMES, get_preset
@@ -41,12 +42,13 @@ def build_demo_frames() -> tuple[list[Image.Image], list[int]]:
     frames: list[Image.Image] = []
     durations: list[int] = []
     renders = {name: render(name, grain_amount=0.0) for name in PRESET_NAMES}
+    reports = {name: analyze(result) for name, result in renders.items()}
     tw, th = 880, 495
 
     # 1. preset carousel with crossfades
     for i, name in enumerate(PRESET_NAMES):
         p = get_preset(name)
-        rep = analyze(renders[name])
+        rep = reports[name]
         fr, d = _frame_base(f"0{i + 1} / 06  ·  {p.label}", f"preset: {name}")
         fr.paste(renders[name].image.resize((tw, th), Image.Resampling.LANCZOS), (40, 76))
         d.rectangle([40, 76, 40 + tw - 1, 76 + th - 1], outline=(38, 43, 56), width=2)
@@ -66,7 +68,7 @@ def build_demo_frames() -> tuple[list[Image.Image], list[int]]:
 
     # 2. safe-zone overlay sweep
     base = renders["docu-verdict"]
-    rep = analyze(base)
+    rep = reports["docu-verdict"]
     ov = safe_zone_overlay(base.image, rep)
     for k in range(4):
         fr, d = _frame_base("SAFE ZONES", "duration badge zone · progress bar · title-safe margin")
@@ -82,7 +84,7 @@ def build_demo_frames() -> tuple[list[Image.Image], list[int]]:
     f_lab = get_font("inter", 14, "", "SemiBold")
     bw, bh = 280, 157
     for j, name in enumerate(PRESET_NAMES):
-        rep = analyze(renders[name])
+        rep = reports[name]
         big = mobile_preview(renders[name].image).resize((bw, bh), Image.Resampling.LANCZOS)
         x = 40 + (j % 3) * (bw + 20)
         y = 86 + (j // 3) * (bh + 62)
@@ -98,7 +100,7 @@ def build_demo_frames() -> tuple[list[Image.Image], list[int]]:
 
 def write_demo_gif(path: str | Path) -> Path:
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    check_output(path)
     frames, durations = build_demo_frames()
     # shared palette keeps the file small and avoids colour flicker between frames
     strip = Image.new("RGB", (W, H * 3))
@@ -107,13 +109,14 @@ def write_demo_gif(path: str | Path) -> Path:
         strip.paste(f, (0, i * H))
     base_pal = strip.quantize(colors=160, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     pal = [f.quantize(palette=base_pal, dither=Image.Dither.NONE) for f in frames]
-    pal[0].save(
-        path,
-        save_all=True,
-        append_images=pal[1:],
-        duration=durations,
-        loop=0,
-        optimize=False,
-        disposal=1,
-    )
+    with staged_output(path) as staged:
+        pal[0].save(
+            staged,
+            save_all=True,
+            append_images=pal[1:],
+            duration=durations,
+            loop=0,
+            optimize=False,
+            disposal=1,
+        )
     return path

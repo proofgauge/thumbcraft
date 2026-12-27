@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+from .effects import _mask_extrema
+
 SS = 3  # supersampling for silhouette rasterisation
 
 
@@ -116,7 +118,7 @@ def synthetic_subject(
 
     m_img = Image.fromarray((mask * 255).astype(np.uint8))
     k = max(3, (w // 55) | 1)
-    eroded = np.asarray(m_img.filter(ImageFilter.MinFilter(k)), np.float32) / 255.0
+    eroded = np.asarray(_mask_extrema(m_img, k, minimum=True), np.float32) / 255.0
     edge = np.clip(mask - eroded, 0, 1)
     edge = (
         np.asarray(

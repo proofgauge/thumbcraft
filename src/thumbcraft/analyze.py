@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass, field
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+from ._output import with_sources
+from .effects import _mask_extrema
 from .fonts import draw_text, get_font
 from .render import RenderResult
 
@@ -43,15 +45,17 @@ def _background_without_text(result: RenderResult) -> Image.Image:
     if result.text_mask is None:
         return img
     mask = result.text_mask.point(lambda v: 255 if v > 40 else 0)
-    mask = mask.filter(ImageFilter.MaxFilter(9))
-    # fill text pixels with local median via heavy blur of unmasked pixels
-    arr = np.asarray(img, np.float32)
-    m = np.asarray(mask, np.float32) / 255.0
-    filled = arr.copy()
-    blurred = np.asarray(img.filter(ImageFilter.GaussianBlur(18)), np.float32)
-    filled = filled * (1 - m[..., None]) + blurred * m[..., None]
-    bg = Image.fromarray(filled.astype(np.uint8)).filter(ImageFilter.GaussianBlur(6))
-    return bg
+    mask = _mask_extrema(mask, 9)
+    blurred = img.filter(ImageFilter.GaussianBlur(18))
+    if mask.mode == "L":
+        # This thresholded 8-bit mask contains only 0 and 255.
+        filled = Image.composite(blurred, img, mask)
+    else:
+        # Preserve the numeric interpretation of caller-supplied masks.
+        m = np.asarray(mask, np.float32)[..., None] / 255.0
+        values = np.asarray(img, np.float32) * (1 - m) + np.asarray(blurred, np.float32) * m
+        filled = Image.fromarray(values.astype(np.uint8))
+    return filled.filter(ImageFilter.GaussianBlur(6))
 
 
 @dataclass
@@ -174,9 +178,7 @@ def analyze(result: RenderResult) -> AnalysisReport:
     sl = relative_luminance(np.asarray(small))
     dil = (
         np.asarray(
-            Image.fromarray(mask)
-            .filter(ImageFilter.MaxFilter(15))
-            .resize(MOBILE_SIZE, Image.Resampling.LANCZOS),
+            _mask_extrema(Image.fromarray(mask), 15).resize(MOBILE_SIZE, Image.Resampling.LANCZOS),
             np.float32,
         )
         / 255.0
@@ -313,7 +315,7 @@ def safe_zone_overlay(img: Image.Image, report: AnalysisReport | None = None) ->
         width=max(1, int(2 * s)),
     )
     out.alpha_composite(lay)
-    return out.convert("RGB")
+    return with_sources(out.convert("RGB"), img)
 
 
 def mobile_preview(img: Image.Image, scale: int = 1) -> Image.Image:
@@ -322,4 +324,4 @@ def mobile_preview(img: Image.Image, scale: int = 1) -> Image.Image:
         small = small.resize(
             (MOBILE_SIZE[0] * scale, MOBILE_SIZE[1] * scale), Image.Resampling.NEAREST
         )
-    return small
+    return with_sources(small, img)

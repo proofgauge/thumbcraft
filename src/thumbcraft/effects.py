@@ -177,6 +177,33 @@ def paste_with_shadow(
     canvas.alpha_composite(subject, dest=(int(xy[0]), int(xy[1])))
 
 
+def _mask_extrema(mask: Image.Image, size: int, *, minimum: bool = False) -> Image.Image:
+    """Exact square min/max filter for eight-bit alpha masks, including the edges."""
+    if mask.mode != "L" or not all(mask.size) or size < 3 or size % 2 == 0:
+        operation = ImageFilter.MinFilter if minimum else ImageFilter.MaxFilter
+        return mask.filter(operation(size))
+    combine = np.minimum if minimum else np.maximum
+    values = np.asarray(mask)
+    # A square extremum is separable. Merge adjacent equal-width windows,
+    # overlapping only the last pair for a non-power-of-two width.
+    for axis in (0, 1):
+        radius = min(size // 2, values.shape[axis] - 1)
+        if not radius:
+            continue
+        padding = [(0, 0), (0, 0)]
+        padding[axis] = (radius, radius)
+        values = np.pad(values, padding, mode="edge")
+        span, target = 1, 2 * radius + 1
+        while span < target:
+            step = min(span, target - span)
+            if axis == 0:
+                values = combine(values[:-step], values[step:])
+            else:
+                values = combine(values[:, :-step], values[:, step:])
+            span += step
+    return Image.fromarray(values)
+
+
 def subject_rim(
     subject: Image.Image,
     color: tuple[int, int, int] = (255, 214, 140),
@@ -186,7 +213,7 @@ def subject_rim(
     """Add an outer rim-light halo hugging the cut-out edge."""
     alpha = subject.getchannel("A")
     k = max(3, width | 1)
-    dil = alpha.filter(ImageFilter.MaxFilter(k))
+    dil = _mask_extrema(alpha, k)
     ring = np.clip(np.asarray(dil, np.float32) / 255 - np.asarray(alpha, np.float32) / 255, 0, 1)
     ring_img = Image.fromarray((ring * 255).astype(np.uint8)).filter(
         ImageFilter.GaussianBlur(max(1.0, width / 2))
