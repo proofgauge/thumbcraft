@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from ._output import check_output, source_paths
 from .analyze import analyze, safe_zone_overlay
 from .effects import GRADES
 from .presets import PRESET_NAMES
@@ -91,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     a = parser.parse_args(argv)
     try:
         if a.command == "render":
+            check_output(a.output, source_paths(a.image, a.image2))
             res = _render_from_args(a)
             report = analyze(res)
             img = safe_zone_overlay(res.image, report) if a.safe_zones else res.image
@@ -122,6 +124,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.command == "demo":
             a.output.mkdir(parents=True, exist_ok=True)
+            # Reject an unsafe target anywhere in the set before updating earlier files.
+            for name in (*PRESET_NAMES, "proof-sheet"):
+                check_output(a.output / f"{name}.png")
             for name in PRESET_NAMES:
                 save_image(render(name).image, a.output / f"{name}.png")
             write_proof_sheet(a.output / "proof-sheet.png")

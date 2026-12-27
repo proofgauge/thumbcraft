@@ -52,7 +52,26 @@ class VectorLayer:
         self.draw.pieslice([v * SS for v in box], start, end, fill=fill)
 
     def finish(self) -> Image.Image:
-        return self.img.resize(self.size, Image.Resampling.LANCZOS)
+        # Lanczos reaches three output pixels beyond the ink. Keep the
+        # exact SS grid and resize from the original image via box=. A
+        # separate crop can change Pillow's filter pass order on tall,
+        # narrow seams and round intermediate values differently.
+        bounds = self.img.getbbox()
+        if bounds is None:
+            return Image.new("RGBA", self.size)
+        w, h = self.size
+        x0, y0, x1, y1 = bounds
+        left, top = max(0, x0 // SS - 3), max(0, y0 // SS - 3)
+        right = min(w, (x1 + SS - 1) // SS + 3)
+        bottom = min(h, (y1 + SS - 1) // SS + 3)
+        size = right - left, bottom - top
+        if size[0] * size[1] * 4 >= w * h * 3:
+            return self.img.resize(self.size, Image.Resampling.LANCZOS)
+        source = (left * SS, top * SS, right * SS, bottom * SS)
+        patch = self.img.resize(size, Image.Resampling.LANCZOS, box=source)
+        result = Image.new("RGBA", self.size)
+        result.paste(patch, (left, top))
+        return result
 
 
 def composite_layer(canvas: Image.Image, layer: Image.Image) -> None:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from ._output import staged_output
 from .analyze import AnalysisReport, analyze, mobile_preview, safe_zone_overlay
 from .fonts import draw_text, get_font
 from .presets import PRESET_NAMES, get_preset
@@ -175,6 +176,6 @@ def build_proof_sheet(size: str = "720p") -> Image.Image:
 
 def write_proof_sheet(path: str | Path, size: str = "720p") -> Path:
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    build_proof_sheet(size).save(path)
+    with staged_output(path) as staged:
+        build_proof_sheet(size).save(staged)
     return path
